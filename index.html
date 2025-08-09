@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Death vs Monster (Sound Fix)</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.7.77/Tone.js"></script>
+    <style>
+        html, body {
+            height: 100%; width: 100%; margin: 0; padding: 0;
+            overflow: hidden; background-color: #000;
+            font-family: 'Courier New', Courier, monospace;
+            color: #fff;
+        }
+        canvas {
+            position: absolute; top: 0; left: 0;
+            background: #000;
+        }
+        .ui-layer {
+            position: absolute; top: 0; left: 0; width: 100%;
+            z-index: 10; pointer-events: none;
+        }
+        #uiContainer {
+            width: 100%; padding: 10px 20px; display: flex;
+            gap: 30px; font-size: 1.5rem; font-weight: 700;
+            box-sizing: border-box;
+        }
+        .overlay {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background-color: rgba(0, 0, 0, 0.9); display: flex;
+            flex-direction: column; justify-content: center; align-items: center;
+            z-index: 20; pointer-events: auto;
+        }
+        .overlay h2 { font-size: 2.5rem; margin-bottom: 20px; }
+        .overlay p { font-size: 1.5rem; margin-bottom: 30px; }
+        .actionButton {
+            padding: 15px 30px; font-size: 1.5rem; color: #000;
+            background-color: #fff; border: none; cursor: pointer;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="gameCanvas"></canvas>
+    <div class="ui-layer">
+        <div id="uiContainer" style="visibility: hidden;">
+            <div id="score">Score: 0</div>
+            <div id="time">Time: 0s</div>
+        </div>
+    </div>
+    <div id="startScreen" class="overlay">
+        <h2>DEATH VS MONSTER</h2>
+        <button id="startButton" class="actionButton">START</button>
+    </div>
+    <div id="gameOverScreen" class="overlay" style="display: none;">
+        <h2>GAME OVER</h2>
+        <p id="finalScore">Score: 0</p>
+        <button id="restartButton" class="actionButton">RESTART</button>
+    </div>
+
+    <script>
+        // --- SETUP ---
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const uiContainer = document.getElementById('uiContainer');
+        const scoreEl = document.getElementById('score');
+        const timeEl = document.getElementById('time');
+        const startScreen = document.getElementById('startScreen');
+        const gameOverScreen = document.getElementById('gameOverScreen');
+        const startButton = document.getElementById('startButton');
+        const restartButton = document.getElementById('restartButton');
+        const finalScoreEl = document.getElementById('finalScore');
+
+        let player, projectiles, enemies, score, time;
+        let gameState = 'pre-start';
+        let shootSound, hitSound, gameOverSound;
+        let lastTimeUpdate = 0;
+        let lastEnemySpawn = 0;
+        let lastPlayerShot = 0;
+
+        // --- CLASSES ---
+        class Player {
+            constructor() {
+                this.size = 35; 
+                this.x = canvas.width / 2;
+                this.y = canvas.height - 40;
+                this.shootInterval = 150;
+            }
+            draw() {
+                ctx.fillStyle = '#00FF00';
+                ctx.beginPath();
+                ctx.moveTo(this.x, this.y - this.size);
+                ctx.lineTo(this.x - this.size / 2, this.y);
+                ctx.lineTo(this.x + this.size / 2, this.y);
+                ctx.closePath();
+                ctx.fill();
+            }
+            updatePosition(newX) {
+                if (newX > this.size / 2 && newX < canvas.width - this.size / 2) {
+                    this.x = newX;
+                }
+            }
+        }
+
+        class Projectile {
+            constructor(x, y) {
+                this.x = x; this.y = y; this.radius = 2; this.speed = 8; this.active = true;
+            }
+            update() { this.y -= this.speed; if (this.y < 0) this.active = false; }
+            draw() {
+                ctx.fillStyle = '#FFFFFF';
+                ctx.beginPath(); ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2); ctx.fill();
+            }
+        }
+
+        class Enemy {
+            constructor() {
+                this.size = 25;
+                this.x = Math.random() * (canvas.width - this.size);
+                this.y = -this.size;
+                this.speed = 1 + Math.random();
+                this.active = true;
+            }
+            update() {
+                this.y += this.speed;
+                if (this.y + this.size >= canvas.height) {
+                    endGame();
+                }
+            }
+            draw() {
+                ctx.fillStyle = '#FF0000';
+                ctx.fillRect(this.x, this.y, this.size, this.size);
+            }
+        }
+
+        // --- GAME LOGIC ---
+        function init() {
+            player = new Player();
+            projectiles = [];
+            enemies = [];
+            score = 0;
+            time = 0;
+            uiContainer.style.visibility = 'visible';
+            gameOverScreen.style.display = 'none';
+            scoreEl.innerText = `Score: 0`;
+            timeEl.innerText = `Time: 0s`;
+            gameState = 'playing';
+        }
+
+        function gameLoop(timestamp) {
+            if (gameState !== 'playing') return;
+            requestAnimationFrame(gameLoop);
+
+            ctx.fillStyle = '#000000';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            player.draw();
+
+            if (timestamp - lastPlayerShot > player.shootInterval) {
+                projectiles.push(new Projectile(player.x, player.y - player.size));
+                if (shootSound) shootSound.triggerAttackRelease('C5', '0.05');
+                lastPlayerShot = timestamp;
+            }
+
+            if (timestamp - lastEnemySpawn > 1000) {
+                 if (Math.random() < 0.8) {
+                    enemies.push(new Enemy());
+                 }
+                 lastEnemySpawn = timestamp;
+            }
+
+            projectiles.forEach(p => p.update());
+            enemies.forEach(e => e.update());
+            projectiles.forEach(p => p.draw());
+            enemies.forEach(e => e.draw());
+
+            projectiles.forEach(p => {
+                enemies.forEach(e => {
+                    if (!p.active || !e.active) return;
+                    if (p.x > e.x && p.x < e.x + e.size && p.y > e.y && p.y < e.y + e.size) {
+                        p.active = false; e.active = false;
+                        if (hitSound) hitSound.triggerAttackRelease("A5", "0.1");
+                        score += 100;
+                        scoreEl.innerText = `Score: ${score}`;
+                    }
+                });
+            });
+            
+            enemies.forEach(e => {
+                if (!e.active) return;
+                const dist = Math.hypot(player.x - (e.x + e.size / 2), player.y - (e.y + e.size / 2));
+                if (dist < player.size / 2 + e.size / 2) {
+                    endGame();
+                }
+            });
+
+            projectiles = projectiles.filter(p => p.active);
+            enemies = enemies.filter(e => e.active);
+            
+            if (timestamp - lastTimeUpdate > 1000) {
+                time++;
+                timeEl.innerText = `Time: ${time}s`;
+                lastTimeUpdate = timestamp;
+            }
+        }
+
+        function endGame() {
+            if (gameState !== 'playing') return;
+            gameState = 'game-over';
+            if (gameOverSound) gameOverSound.triggerAttackRelease("C3", "0.5");
+            setTimeout(() => {
+                gameOverScreen.style.display = 'flex';
+                finalScoreEl.innerText = `Score: ${score}`;
+            }, 500);
+        }
+
+        // --- EVENT HANDLERS & SETUP ---
+        function setupAudio() {
+            shootSound = new Tone.Synth({ oscillator: { type: 'sine' }, envelope: { attack: 0.001, decay: 0.05, sustain: 0, release: 0.1 } }).toDestination();
+            hitSound = new Tone.Synth({ oscillator: { type: 'square' }, envelope: { attack: 0.001, decay: 0.1, sustain: 0, release: 0.1 } }).toDestination();
+            gameOverSound = new Tone.Synth({ oscillator: { type: 'sawtooth' }, envelope: { attack: 0.01, decay: 0.5, sustain: 0, release: 0.2 } }).toDestination();
+        }
+
+        function handlePlayerMove(event) {
+            if (gameState !== 'playing' || !player) return;
+            const clientX = event.clientX || event.touches[0].clientX;
+            player.updatePosition(clientX);
+        }
+
+        function resizeCanvas() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+            if (player) { player.x = canvas.width / 2; player.y = canvas.height - 40; }
+        }
+
+        function startGame() {
+            // Yeh function game ko shuru karta hai.
+            setupAudio();
+            init();
+            requestAnimationFrame(gameLoop);
+        }
+
+        startButton.addEventListener('click', async () => {
+            // YEH SABSE ZAROORI HISSA HAI
+            // Pehle sound ko activate karo
+            await Tone.start();
+            console.log("Audio context is active!");
+            // Ab game shuru karo
+            startScreen.style.display = 'none';
+            startGame();
+        });
+
+        restartButton.addEventListener('click', () => {
+            init();
+            requestAnimationFrame(gameLoop);
+        });
+
+        window.addEventListener('resize', resizeCanvas);
+        canvas.addEventListener('mousemove', handlePlayerMove);
+        canvas.addEventListener('touchmove', handlePlayerMove, { passive: true });
+
+        resizeCanvas();
+    </script>
+</body>
+</html>
+
+
+  
